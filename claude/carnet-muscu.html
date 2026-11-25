@@ -162,6 +162,16 @@ td.exact .x{font-size:1rem;padding:2px 5px}
 .ex.mini-done .mn{text-transform:lowercase;font-size:.88rem;font-weight:500;color:var(--muted);flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ex.mini-done .ms{font-size:.72rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:0 1 auto}
 .done-btn{color:var(--up);border-color:var(--up)}
+.donecard{background:var(--accent);color:var(--accent-ink);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:2px}
+.donecard .x{color:var(--accent-ink);opacity:.8}
+.dc-t{font-family:var(--f-display);text-transform:uppercase;letter-spacing:.04em;font-size:1.05rem}
+.dc-kg{font-family:var(--f-display);font-weight:700;font-size:2.6rem;line-height:1.05;margin-top:4px}
+.dc-sub{font-size:.85rem;opacity:.85}
+.dc-cmp{font-size:1.05rem;font-weight:600;margin-top:10px}
+.dc-ti{font-size:.85rem;opacity:.85}
+.sessdate{margin-bottom:8px}
+.sessdate input{padding:5px 8px}
+.lastload{margin-top:8px}
 /* history */
 .sess{background:var(--surface);border:1px solid var(--line);border-radius:10px}
 .sess summary{list-style:none;cursor:pointer;padding:12px 14px;display:flex;justify-content:space-between;align-items:center;gap:8px}
@@ -221,6 +231,7 @@ td.exact .x{font-size:1rem;padding:2px 5px}
       <button class="btn" data-goto-tab="prog">Modifier le programme</button>
     </div>
     <div id="ageBanner"></div>
+    <div id="doneCard" data-noi18n></div>
     <div id="editBanner"></div>
     <div class="card last" id="lastBox"></div>
     <div class="sessmeta">
@@ -771,20 +782,63 @@ $("saveBtn").addEventListener("click",async()=>{
   const s={id:orig?orig.id:"s"+(draft.date||todayISO()).replace(/-/g,"")+"-"+Math.random().toString(36).slice(2,7),date:draft.date||todayISO(),note:draft.note||"",program:orig?(orig.program||p.name):p.name,programId:orig?(orig.programId||p.id):p.id,exercises,savedAt:orig?(orig.savedAt||Date.now()):Date.now()};
   if(orig) s.editedAt=Date.now();
   $("saveBtn").disabled=true;
-  try{await backend.save(s);const wasEdit=!!orig;draft=freshDraft();saveDraft();$("sDate").value=draft.date;$("sNote").value="";toast("toast",wasEdit?"Séance modifiée":`Séance enregistrée · ${exercises.length} exercices`);renderForm();renderEditBanner();window.scrollTo({top:0})}
+  try{await backend.save(s);const wasEdit=!!orig;if(!wasEdit){justSavedId=s.id;renderDoneCard()}draft=freshDraft();saveDraft();$("sDate").value=draft.date;$("sNote").value="";toast("toast",wasEdit?"Séance modifiée":`Séance enregistrée · ${exercises.length} exercices`);renderForm();renderEditBanner();window.scrollTo({top:0})}
   catch(err){toast("toast","Échec de l'enregistrement. Réessaie dans un instant.",true)}
   finally{$("saveBtn").disabled=false}
 });
 function toast(id,msg,bad){const el=$(id);if(!el)return;el.textContent=msg;el.style.color=bad?"var(--down)":"var(--up)";clearTimeout(el._t);el._t=setTimeout(()=>el.textContent="",4000)}
 
 /* ---------- last session ---------- */
+/* ---- charge totale et comparaison ---- */
+const FUN=[
+  [4,"🐈","un chat","chats","a cat","cats"],
+  [30,"🐕","un golden retriever","golden retrievers","a golden retriever","golden retrievers"],
+  [100,"🐼","un panda géant","pandas géants","a giant panda","giant pandas"],
+  [230,"🎹","un piano droit","pianos droits","an upright piano","upright pianos"],
+  [450,"🐻‍❄️","un ours polaire","ours polaires","a polar bear","polar bears"],
+  [700,"🐄","une vache","vaches","a cow","cows"],
+  [1200,"🚗","une voiture citadine","voitures citadines","a small car","small cars"],
+  [2300,"🦏","un rhinocéros blanc","rhinocéros blancs","a white rhino","white rhinos"],
+  [6000,"🐘","un éléphant d'Afrique","éléphants d'Afrique","an African elephant","African elephants"],
+  [8500,"🦖","un T-Rex","T-Rex","a T-Rex","T-Rexes"],
+  [12000,"🚌","un bus","bus","a bus","buses"],
+  [41000,"✈️","un Boeing 737 (vide)","Boeing 737 (vides)","an empty Boeing 737","empty Boeing 737s"],
+  [150000,"🐋","une baleine bleue","baleines bleues","a blue whale","blue whales"],
+  [10100000,"🗼","la tour Eiffel","tours Eiffel","the Eiffel Tower","Eiffel Towers"],
+  [52310000,"🚢","le Titanic","Titanic","the Titanic","Titanics"]
+];
+const sessionLoad=x=>x.exercises.reduce((v,e)=>v+exStats(e).vol,0);
+function funCompare(kg){
+  const en=window.__lang==="en", loc=en?"en-GB":"fr-FR";
+  if(!(kg>0)) return null;
+  let it=FUN[0]; for(const f of FUN){ if(f[0]<=kg) it=f; }
+  const n=kg/it[0], nTxt=n<10?(Math.round(n*10)/10).toLocaleString(loc):Math.round(n).toLocaleString(loc);
+  const one=n<1.05&&n>=0.95;
+  const main=one?`${it[1]} ${en?it[4]:it[2]}`:`${it[1]} ${nTxt} ${en?it[5]:it[3]}`;
+  const ti=kg/52310000, tiTxt=ti.toLocaleString(loc,{maximumSignificantDigits:2});
+  return {main, titanic:`🚢 ${tiTxt} Titanic`};
+}
+let justSavedId=null;
+function renderDoneCard(){
+  const box=$("doneCard"); if(!box) return;
+  const s=justSavedId&&sessions.find(x=>x.id===justSavedId);
+  if(!s){box.innerHTML="";return}
+  const en=window.__lang==="en", kg=sessionLoad(s), c=funCompare(kg);
+  box.innerHTML=`<div class="donecard"><div class="row between"><b class="dc-t">${en?"Session done 💪":"Séance terminée 💪"}</b><button class="x" id="doneClose" aria-label="${en?"Close":"Fermer"}">×</button></div>
+    <div class="dc-kg num">${fmtKg(kg)} kg</div>
+    <div class="dc-sub">${en?"total load lifted today":"de charge totale soulevée aujourd'hui"}</div>
+    ${c?`<div class="dc-cmp">${en?"That's":"Soit"} ${esc(c.main)}</div><div class="dc-ti">${en?"…or":"…ou encore"} ${esc(c.titanic)}</div>`:`<div class="dc-cmp">${en?"Bodyweight only today: the load isn't counted.":"Que du poids du corps aujourd'hui : la charge n'est pas comptée."}</div>`}</div>`;
+}
+document.addEventListener("click",e=>{if(e.target.closest&&e.target.closest("#doneClose")){justSavedId=null;renderDoneCard()}});
 function renderLast(){
   const s=sorted().pop();
   if(!s){$("lastBox").innerHTML=`<h2>Dernière séance</h2><p class="sub">Rien d'enregistré pour l'instant. Remplis les exercices ci-dessous puis « Enregistrer la séance ».</p>`;return}
   $("lastBox").innerHTML=`<div class="row between"><h2>Dernière séance</h2><span class="label">${fmtDate(s.date,true)}</span></div>
   <div class="row" style="margin-top:6px"><button class="btn sm" data-editsess="${s.id}">Modifier</button><button class="btn sm ghost" style="color:var(--muted)" data-goto-hist>Supprimer…</button></div>
   <p class="sub">${esc(s.program||"")}${s.program&&s.note?" · ":""}${esc(s.note||"")}</p>
-  <table>${s.exercises.map(e=>`<tr><td>${esc(e.name)}</td><td class="num">${esc(setsLine(e))}</td><td>${arrowChip(e.feel)}</td></tr>`).join("")}</table>`;
+  <table>${s.exercises.map(e=>`<tr><td>${esc(e.name)}</td><td class="num">${esc(setsLine(e))}</td><td>${arrowChip(e.feel)}</td></tr>`).join("")}</table>
+  ${(()=>{const kg=sessionLoad(s),c=funCompare(kg);return kg>0?`<p class="sub lastload">Charge totale <b class="num">${fmtKg(kg)} kg</b><span data-noi18n> ≈ ${esc(c.main)}</span></p>`:""})()}`;
+  renderDoneCard();
 }
 
 /* ---------- programmes ---------- */
@@ -868,12 +922,20 @@ function renderHist(){
     const isOpen=openHist.size?openHist.has(x.id):i===0;
     const vol=x.exercises.reduce((v,e)=>v+exStats(e).vol,0);
     return `<details class="sess" data-sid="${x.id}"${isOpen?" open":""}><summary><div><div class="d">${fmtDate(x.date,true)}</div><div class="meta">${x.program?esc(x.program)+" · ":""}${x.exercises.length} exercices · volume <span class="num">${fmtKg(vol)}</span> kg</div></div><span class="label">▾</span></summary>
-    <div class="body">${x.note?`<p class="sub">${esc(x.note)}</p>`:""}<table>${x.exercises.map(e=>{const key=x.id+"|"+e.id;
+    <div class="body"><div class="row between sessdate"><label class="row" style="gap:8px"><span class="label">Date</span><input type="date" data-sdate="${x.id}" value="${x.date}" aria-label="Date de la séance"></label>${vol>0?`<span class="sub" style="margin:0" data-noi18n>≈ ${esc(funCompare(vol).main)}</span>`:""}</div>${x.note?`<p class="sub">${esc(x.note)}</p>`:""}<table>${x.exercises.map(e=>{const key=x.id+"|"+e.id;
       if(pendingExDel===key) return `<tr><td colspan="4"><div class="row between" style="padding:2px 0"><span class="sub" style="margin:0">Supprimer ${esc(e.name)} de cette séance ?</span><span class="row" style="gap:6px"><button class="btn sm" data-excancel>Annuler</button><button class="btn sm danger" data-exconfirm="${key}">Supprimer</button></span></div></td></tr>`;
       return `<tr><td>${esc(e.name)}</td><td class="r num">${esc(setsLine(e))}</td><td class="r" style="width:28px">${arrowChip(e.feel)}</td><td class="r exact"><button class="x" data-exedit="${key}" aria-label="Modifier cet exercice" title="Modifier cet exercice">✎</button><button class="x" data-exdel="${key}" aria-label="Supprimer cet exercice" title="Supprimer cet exercice">×</button></td></tr>`}).join("")}</table>
     <div class="row" style="margin-top:10px;justify-content:flex-end">${pendingDel===x.id?`<span class="sub" style="margin:0">Supprimer cette séance ?</span><button class="btn sm" data-cancel>Annuler</button><button class="btn sm danger" data-confirm="${x.id}">Supprimer</button>`:`<button class="btn sm" data-editsess="${x.id}">Modifier</button><button class="btn ghost" style="color:var(--muted)" data-askdel="${x.id}">Supprimer</button>`}</div></div></details>`}).join("");
 }
 const openHist=new Set();
+$("histList").addEventListener("change",async e=>{
+  const t=e.target; if(!t.dataset||!t.dataset.sdate) return;
+  const id=t.dataset.sdate, orig=sessions.find(x=>x.id===id); if(!orig||!t.value) return;
+  if(t.value===orig.date) return;
+  const s=clone(orig); s.date=t.value; s.editedAt=Date.now(); openHist.add(id);
+  if(draft.editId===id){draft.date=t.value;saveDraft();$("sDate").value=t.value;renderEditBanner()}
+  try{await backend.save(s);toast("toast2","Date modifiée : "+fmtDate(t.value,true))}catch(err){toast("toast2","Modification impossible pour le moment.",true)}
+});
 let pendingExDel=null;
 $("histList").addEventListener("toggle",e=>{const d=e.target;if(!d.dataset||!d.dataset.sid)return;if(!openHist.size){const first=$("histList").querySelector("details");if(first&&first!==d&&first.open)openHist.add(first.dataset.sid)}d.open?openHist.add(d.dataset.sid):openHist.delete(d.dataset.sid)},true);
 $("histList").addEventListener("click",async e=>{
@@ -1240,7 +1302,7 @@ ${context()}`;
   "Une fenêtre de téléchargement est déjà ouverte.":"A download window is already open.",
   "Ce fichier n'est pas une sauvegarde .json du carnet.":"This file isn't a .json backup from the log.",
   "Tes séances apparaîtront ici, de la plus récente à la plus ancienne.":"Your sessions will show up here, newest first.",
-  "Supprimer cette séance ?":"Delete this session?","✓ Exercice fait":"✓ Done","Remplis au moins une série avant de valider.":"Fill in at least one set first.","Coach":"Coach","Coach IA":"AI coach","Fournisseur":"Provider","Clé API":"API key","Modèle":"Model","Colle ta clé ici":"Paste your key here","Prêt":"Ready","Clé manquante":"Key missing","Indisponible":"Unavailable",
+  "Supprimer cette séance ?":"Delete this session?","Charge totale":"Total load","Date de la séance":"Session date","Modification impossible pour le moment.":"Can't update right now.","✓ Exercice fait":"✓ Done","Remplis au moins une série avant de valider.":"Fill in at least one set first.","Coach":"Coach","Coach IA":"AI coach","Fournisseur":"Provider","Clé API":"API key","Modèle":"Model","Colle ta clé ici":"Paste your key here","Prêt":"Ready","Clé manquante":"Key missing","Indisponible":"Unavailable",
   "Claude — inclus, sans clé":"Claude — included, no key","Google Gemini — gratuit avec une clé":"Google Gemini — free with a key","OpenRouter — modèles gratuits":"OpenRouter — free models","Anthropic (Claude) — clé payante":"Anthropic (Claude) — paid key",
   "Clé gratuite sur aistudio.google.com/apikey (compte Google).":"Free key at aistudio.google.com/apikey (Google account).","Clé gratuite sur openrouter.ai/keys. Modèles « :free » : environ 50 messages par jour.":"Free key at openrouter.ai/keys. “:free” models: about 50 messages a day.",
   "Clé sur console.anthropic.com (facturée à l'usage, quelques centimes par conversation).":"Key at console.anthropic.com (pay as you go, a few cents per conversation).","Obtenir une clé":"Get a key","Le coach utilise ton compte Claude : rien à configurer.":"The coach uses your Claude account: nothing to set up.",
@@ -1400,6 +1462,7 @@ ${context()}`;
     [/^Le téléchargement n'est pas disponible ici\. Copie le contenu ci-dessous et colle-le dans un fichier (.*)\.$/, (m,f)=>`Download isn't available here. Copy the content below and paste it into a file named ${f}.`],
     [/^(.*) (minutes|secondes) de repos$/, (m,e,u)=>`${t(e)} rest ${u==="minutes"?"minutes":"seconds"}`],
     [/^Évolution repos$/, ()=>`Rest progress`],
+    [/^Date modifiée : (.*)$/, (m,d)=>`Date changed: ${d}`],
     [/^Rouvrir (.*)$/, (m,e)=>`Reopen ${t(e)}`],
     [/^Mouvement : (.*)$/, (m,e)=>`Movement: ${t(e)}`],
     [/^(.*) série (\d+) (répétitions|poids en kg)$/, (m,e,n,k)=>`${t(e)} set ${n} ${k==="répétitions"?"reps":"weight in kg"}`],
