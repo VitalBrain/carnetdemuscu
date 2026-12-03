@@ -1296,7 +1296,12 @@ onAuthStateChanged(auth, user => {
   });
   document.getElementById("iosClose").addEventListener("click",()=>help.hidden=true);
 })();
-if("serviceWorker" in navigator)addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));
+if("serviceWorker" in navigator)addEventListener("load",()=>{
+  const hadCtrl=!!navigator.serviceWorker.controller; let reloaded=false;
+  // when a new version takes over, reload once so the new page shows
+  navigator.serviceWorker.addEventListener("controllerchange",()=>{if(hadCtrl&&!reloaded){reloaded=true;location.reload()}});
+  navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).then(r=>{r.update().catch(()=>{});document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")r.update().catch(()=>{})})}).catch(()=>{});
+});
 </script>
 <script>
 /* ---------- COACH IA ---------- */
