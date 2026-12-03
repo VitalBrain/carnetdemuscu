@@ -181,6 +181,24 @@ td.exact .x{font-size:1rem;padding:2px 5px}
 .sessdate{margin-bottom:8px}
 .sessdate input{padding:5px 8px}
 .lastload{margin-top:8px}
+/* share */
+.sheet-bg{position:fixed;inset:0;z-index:50;background:rgba(10,12,16,.45);display:flex;align-items:flex-end;justify-content:center}
+.sheet{width:100%;max-width:480px;background:var(--bg);border-radius:18px 18px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom,0px));max-height:92vh;overflow-y:auto}
+@media (min-width:600px){.sheet-bg{align-items:center}.sheet{border-radius:18px}}
+.sheet-bg[hidden]{display:none}
+.sheet input{width:100%}
+.qrbox{display:block;width:100%;max-width:300px;margin:4px auto 0;background:#fff;border-radius:18px;padding:12px;border:1px solid var(--line);text-align:center;cursor:pointer}
+.qrbox svg{display:block;width:100%;height:auto;border-radius:6px}
+.qrbox span{display:block;font-size:12px;color:#5E6670;margin-top:6px}
+.linkrow{display:flex;align-items:center;gap:8px;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:6px 6px 6px 12px}
+.linkrow span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.85rem}
+.sharegrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.sharegrid .btn{text-align:center;text-decoration:none}
+.qrfull{position:fixed;inset:0;z-index:100;background:#fff;display:grid;place-items:center;padding:24px;cursor:pointer}
+.qrfull-in{width:min(92vw,78vh);text-align:center;color:#16191D}
+.qrfull-in svg{width:100%;height:auto;display:block}
+.qrfull-in p{font-family:var(--f-display);font-weight:700;font-size:26px;text-transform:uppercase;margin:14px 0 4px}
+.qrfull-in small{color:#5E6670}
 /* history */
 .sess{background:var(--surface);border:1px solid var(--line);border-radius:10px}
 .sess summary{list-style:none;cursor:pointer;padding:12px 14px;display:flex;justify-content:space-between;align-items:center;gap:8px}
@@ -223,7 +241,7 @@ td.exact .x{font-size:1rem;padding:2px 5px}
       <h1>Carnet <span>Muscu</span></h1>
       <p class="sub" id="headSub">Charges en kg · DB = poids d'un haltère · 0 kg = poids du corps</p>
     </div>
-    <div class="row"><button class="btn sm" id="authBtn" hidden>Se connecter</button><button class="btn solid sm" id="installBtn">Installer l'app</button><a class="btn sm kofi" id="kofiBtn" href="https://ko-fi.com/carnetdemuscu#galleryItemView" target="_blank" rel="noopener" title="Soutenir sur Ko-fi">☕ Ko-fi</a><button class="btn sm" id="langBtn" type="button">🌐 English</button><span class="label" id="storeState">…</span></div>
+    <div class="row"><button class="btn sm" id="authBtn" hidden>Se connecter</button><button class="btn solid sm" id="installBtn">Installer l'app</button><button class="btn sm" id="shareBtn" type="button">📤 Partager</button><a class="btn sm kofi" id="kofiBtn" href="https://ko-fi.com/carnetdemuscu#galleryItemView" target="_blank" rel="noopener" title="Soutenir sur Ko-fi">☕ Ko-fi</a><button class="btn sm" id="langBtn" type="button">🌐 English</button><span class="label" id="storeState">…</span></div>
   </header>
 
   <div class="card stack" id="authPanel" hidden style="margin-bottom:12px">
@@ -384,6 +402,8 @@ td.exact .x{font-size:1rem;padding:2px 5px}
     </form>
     <p class="sub" style="margin:0">Conseils généraux d'entraînement, pas un avis médical. En cas de douleur, arrête l'exercice et consulte.</p>
   </section>
+
+  <div class="sheet-bg" id="shareSheet" hidden data-noi18n><div class="sheet stack" role="dialog" aria-modal="true" aria-label="Partager l'app"></div></div>
 
   <footer class="kofi-foot">
     <p>Carnet Muscu est gratuit et sans pub. S'il t'aide à progresser, tu peux m'offrir un café.</p>
@@ -1421,6 +1441,246 @@ ${context()}`;
 })();
 </script>
 <script>
+/* Générateur de QR code minimal (mode octet, correction M, versions 1 à 10) — sans dépendance.
+   Inspiré de l'algorithme de référence de Project Nayuki (domaine public / MIT). */
+(function (global) {
+  "use strict";
+  // [codewords EC par bloc, [[nb blocs, codewords de données par bloc], ...]] — niveau M
+  const EC = {
+    1: [10, [[1, 16]]], 2: [16, [[1, 28]]], 3: [26, [[1, 44]]], 4: [18, [[2, 32]]], 5: [24, [[2, 43]]],
+    6: [16, [[4, 27]]], 7: [18, [[4, 31]]], 8: [22, [[2, 38], [2, 39]]], 9: [22, [[3, 36], [2, 37]]], 10: [26, [[4, 43], [1, 44]]]
+  };
+  const ALIGN = { 1: [], 2: [6, 18], 3: [6, 22], 4: [6, 26], 5: [6, 30], 6: [6, 34], 7: [6, 22, 38], 8: [6, 24, 42], 9: [6, 26, 46], 10: [6, 28, 50] };
+
+  function gfMul(x, y) {
+    let z = 0;
+    for (let i = 7; i >= 0; i--) { z = (z << 1) ^ ((z >>> 7) * 0x11D); z ^= ((y >>> i) & 1) * x; }
+    return z & 0xFF;
+  }
+  function rsDivisor(deg) {
+    const r = new Array(deg).fill(0); r[deg - 1] = 1;
+    let root = 1;
+    for (let i = 0; i < deg; i++) {
+      for (let j = 0; j < deg; j++) { r[j] = gfMul(r[j], root); if (j + 1 < deg) r[j] ^= r[j + 1]; }
+      root = gfMul(root, 0x02);
+    }
+    return r;
+  }
+  function rsRemainder(data, div) {
+    const r = new Array(div.length).fill(0);
+    for (const b of data) {
+      const f = b ^ r.shift(); r.push(0);
+      for (let i = 0; i < div.length; i++) r[i] ^= gfMul(div[i], f);
+    }
+    return r;
+  }
+  const bit = (x, i) => ((x >>> i) & 1) !== 0;
+
+  function encode(text) {
+    const bytes = Array.from(new TextEncoder().encode(text));
+    let ver = 0;
+    for (let v = 1; v <= 10; v++) {
+      const cap = EC[v][1].reduce((s, [n, k]) => s + n * k, 0) * 8;
+      if (4 + (v < 10 ? 8 : 16) + bytes.length * 8 <= cap) { ver = v; break; }
+    }
+    if (!ver) throw new Error("Texte trop long pour le QR code");
+    const [ecLen, groups] = EC[ver];
+    const dataCap = groups.reduce((s, [n, k]) => s + n * k, 0);
+
+    // flux de bits
+    const bits = [];
+    const push = (val, len) => { for (let i = len - 1; i >= 0; i--) bits.push((val >>> i) & 1); };
+    push(0b0100, 4); push(bytes.length, ver < 10 ? 8 : 16);
+    bytes.forEach(b => push(b, 8));
+    push(0, Math.min(4, dataCap * 8 - bits.length));
+    push(0, (8 - bits.length % 8) % 8);
+    const data = [];
+    for (let i = 0; i < bits.length; i += 8) data.push(bits.slice(i, i + 8).reduce((a, b) => (a << 1) | b, 0));
+    for (let p = 0xEC; data.length < dataCap; p ^= 0xEC ^ 0x11) data.push(p);
+
+    // blocs + correction d'erreurs, puis entrelacement
+    const blocks = [];
+    let k = 0;
+    const div = rsDivisor(ecLen);
+    groups.forEach(([n, len]) => { for (let i = 0; i < n; i++) { const d = data.slice(k, k + len); k += len; blocks.push({ d, e: rsRemainder(d, div) }); } });
+    const maxD = Math.max(...blocks.map(b => b.d.length));
+    const cw = [];
+    for (let i = 0; i < maxD; i++) blocks.forEach(b => { if (i < b.d.length) cw.push(b.d[i]); });
+    for (let i = 0; i < ecLen; i++) blocks.forEach(b => cw.push(b.e[i]));
+
+    // matrice
+    const size = ver * 4 + 17;
+    const mod = Array.from({ length: size }, () => new Array(size).fill(false));
+    const fn = Array.from({ length: size }, () => new Array(size).fill(false));
+    const set = (x, y, dark) => { mod[y][x] = dark; fn[y][x] = true; };
+
+    for (let i = 0; i < size; i++) { set(6, i, i % 2 === 0); set(i, 6, i % 2 === 0); }
+    [[3, 3], [size - 4, 3], [3, size - 4]].forEach(([cx, cy]) => {
+      for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
+        const d = Math.max(Math.abs(dx), Math.abs(dy)), x = cx + dx, y = cy + dy;
+        if (x >= 0 && x < size && y >= 0 && y < size) set(x, y, d !== 2 && d !== 4);
+      }
+    });
+    const al = ALIGN[ver], last = al.length - 1;
+    for (let i = 0; i < al.length; i++) for (let j = 0; j < al.length; j++) {
+      if ((i === 0 && j === 0) || (i === 0 && j === last) || (i === last && j === 0)) continue;
+      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) set(al[i] + dx, al[j] + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
+    }
+    const drawFormat = mask => {
+      const d = (0 << 3) | mask; // niveau M = 00
+      let rem = d;
+      for (let i = 0; i < 10; i++) rem = (rem << 1) ^ ((rem >>> 9) * 0x537);
+      const b = ((d << 10) | rem) ^ 0x5412;
+      for (let i = 0; i <= 5; i++) set(8, i, bit(b, i));
+      set(8, 7, bit(b, 6)); set(8, 8, bit(b, 7)); set(7, 8, bit(b, 8));
+      for (let i = 9; i < 15; i++) set(14 - i, 8, bit(b, i));
+      for (let i = 0; i < 8; i++) set(size - 1 - i, 8, bit(b, i));
+      for (let i = 8; i < 15; i++) set(8, size - 15 + i, bit(b, i));
+      set(8, size - 8, true);
+    };
+    drawFormat(0);
+    if (ver >= 7) {
+      let rem = ver;
+      for (let i = 0; i < 12; i++) rem = (rem << 1) ^ ((rem >>> 11) * 0x1F25);
+      const b = (ver << 12) | rem;
+      for (let i = 0; i < 18; i++) { const a = size - 11 + i % 3, c = Math.floor(i / 3); set(a, c, bit(b, i)); set(c, a, bit(b, i)); }
+    }
+
+    // placement des données en zigzag
+    let i = 0;
+    for (let right = size - 1; right >= 1; right -= 2) {
+      if (right === 6) right = 5;
+      for (let vert = 0; vert < size; vert++) for (let j = 0; j < 2; j++) {
+        const x = right - j, up = ((right + 1) & 2) === 0, y = up ? size - 1 - vert : vert;
+        if (!fn[y][x] && i < cw.length * 8) { mod[y][x] = bit(cw[i >>> 3], 7 - (i & 7)); i++; }
+      }
+    }
+
+    const MASKS = [
+      (x, y) => (x + y) % 2 === 0, (x, y) => y % 2 === 0, (x, y) => x % 3 === 0, (x, y) => (x + y) % 3 === 0,
+      (x, y) => (Math.floor(x / 3) + Math.floor(y / 2)) % 2 === 0, (x, y) => (x * y) % 2 + (x * y) % 3 === 0,
+      (x, y) => ((x * y) % 2 + (x * y) % 3) % 2 === 0, (x, y) => (((x + y) % 2) + (x * y) % 3) % 2 === 0
+    ];
+    const applyMask = m => { for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (!fn[y][x] && MASKS[m](x, y)) mod[y][x] = !mod[y][x]; };
+    const penalty = () => {
+      let p = 0, dark = 0;
+      const lines = [];
+      for (let y = 0; y < size; y++) lines.push(mod[y].map(v => (v ? 1 : 0)).join(""));
+      for (let x = 0; x < size; x++) { let s = ""; for (let y = 0; y < size; y++) s += mod[y][x] ? 1 : 0; lines.push(s); }
+      lines.forEach(s => {
+        (s.match(/0{5,}|1{5,}/g) || []).forEach(r => { p += r.length - 2; });
+        p += 40 * ((s.match(/(?=10111010000|00001011101)/g) || []).length);
+      });
+      for (let y = 0; y < size - 1; y++) for (let x = 0; x < size - 1; x++) {
+        const c = mod[y][x];
+        if (c === mod[y][x + 1] && c === mod[y + 1][x] && c === mod[y + 1][x + 1]) p += 3;
+      }
+      mod.forEach(r => r.forEach(v => { if (v) dark++; }));
+      const total = size * size;
+      p += (Math.ceil(Math.abs(dark * 20 - total * 10) / total) - 1) * 10;
+      return p;
+    };
+    let best = 0, bestP = Infinity;
+    for (let m = 0; m < 8; m++) {
+      applyMask(m); drawFormat(m);
+      const p = penalty();
+      if (p < bestP) { bestP = p; best = m; }
+      applyMask(m);
+    }
+    applyMask(best); drawFormat(best);
+    return { size, version: ver, modules: mod };
+  }
+
+  function toSVG(text, opts) {
+    const o = Object.assign({ dark: "#000", light: "#fff", border: 4 }, opts || {});
+    const q = encode(text), n = q.size + o.border * 2;
+    let d = "";
+    for (let y = 0; y < q.size; y++) for (let x = 0; x < q.size; x++) if (q.modules[y][x]) d += `M${x + o.border} ${y + o.border}h1v1h-1z`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n} ${n}" shape-rendering="crispEdges" role="img" aria-label="QR code"><rect width="${n}" height="${n}" fill="${o.light}"/><path d="${d}" fill="${o.dark}"/></svg>`;
+  }
+
+  global.AppQR = { encode, toSVG };
+})(typeof window !== "undefined" ? window : globalThis);
+</script>
+<script>
+/* ---------- PARTAGER L'APP (QR code) ---------- */
+(function(){
+  const EN=()=>window.__lang==="en";
+  // Public address of the installable app (used from the Claude version, whose own address is private).
+  const PUBLIC_KEY="carnet-muscu-public-url";
+  const inClaude=!!window.claude;
+  const appUrl=()=>{
+    if(!inClaude) return location.origin+location.pathname.replace(/index\.html$/,"");
+    try{return localStorage.getItem(PUBLIC_KEY)||""}catch(e){return ""}
+  };
+  const qrSVG=u=>{try{return window.AppQR?AppQR.toSVG(u,{dark:"#16191D",light:"#FFFFFF",border:3}):""}catch(e){return ""}};
+  const msgText=()=>EN()?"I log my gym sessions with Carnet Muscu 💪 sets, weights, feel arrows, progress charts and an AI coach. Free, no ads 👉":"Je note mes séances de muscu avec Carnet Muscu 💪 séries, charges, flèches de ressenti, courbes de progression et coach IA. Gratuit et sans pub 👉";
+  const sheet=$("shareSheet");
+  let wake=null;
+  async function keepAwake(on){try{if(on&&navigator.wakeLock)wake=await navigator.wakeLock.request("screen");else if(wake){await wake.release();wake=null}}catch(e){}}
+  function render(){
+    const en=EN(), url=appUrl();
+    const enc=encodeURIComponent(msgText()+" "+url);
+    const box=sheet.querySelector(".sheet");
+    if(!url){
+      box.innerHTML=`<div class="row between"><h2>${en?"Share the app":"Partager l'app"}</h2><button class="x" data-act="close" aria-label="${en?"Close":"Fermer"}">×</button></div>
+        <p class="sub" style="margin:0">${en?"Paste the address of your installed app (e.g. your Netlify site) to create its QR code.":"Colle l'adresse de ton app installée (ton site Netlify, par exemple) pour créer son QR code."}</p>
+        <input type="url" id="pubUrl" placeholder="https://…netlify.app" aria-label="${en?"App address":"Adresse de l'app"}">
+        <button class="btn solid" data-act="seturl">${en?"Create the QR code":"Créer le QR code"}</button>`;
+      return;
+    }
+    box.innerHTML=`<div class="row between"><h2>${en?"Share Carnet Muscu":"Partager Carnet Muscu"}</h2><button class="x" data-act="close" aria-label="${en?"Close":"Fermer"}">×</button></div>
+      <p class="sub" style="margin:0">${en?"Have this QR code scanned, or send the link":"Fais scanner ce QR code ou envoie le lien"}</p>
+      <button class="qrbox" data-act="full" aria-label="${en?"Show the QR code full screen":"Afficher le QR code en plein écran"}">${qrSVG(url)}<span>${en?"Tap to enlarge":"Touche pour agrandir"}</span></button>
+      <div class="linkrow"><span class="num">${esc(url.replace(/^https?:\/\//,""))}</span><button class="btn sm" data-act="copy">${en?"Copy":"Copier"}</button></div>
+      <button class="btn primary" data-act="share">📤 ${en?"Send the link":"Envoyer le lien"}</button>
+      <div class="sharegrid">
+        <a class="btn" href="https://wa.me/?text=${enc}" target="_blank" rel="noopener">WhatsApp</a>
+        <a class="btn" href="sms:?body=${enc}">SMS</a>
+        <a class="btn" href="mailto:?subject=${encodeURIComponent("Carnet Muscu")}&body=${enc}">${en?"Email":"E-mail"}</a>
+      </div>
+      ${inClaude?`<button class="btn ghost" data-act="editurl" style="align-self:flex-start;color:var(--muted)">${en?"Change the app address":"Changer l'adresse de l'app"}</button>`:""}
+      <span class="toast" id="shareToast" aria-live="polite"></span>`;
+  }
+  function say(t,bad){const el=$("shareToast");if(!el)return;el.textContent=t;el.style.color=bad?"var(--down)":"var(--up)";clearTimeout(el._t);el._t=setTimeout(()=>el.textContent="",3000)}
+  async function copy(text){
+    try{await navigator.clipboard.writeText(text);say(EN()?"Link copied":"Lien copié")}
+    catch(e){const s=sheet.querySelector(".linkrow span");if(s){const r=document.createRange();r.selectNodeContents(s);const sel=getSelection();sel.removeAllRanges();sel.addRange(r)}say(EN()?"Select the link and copy it":"Sélectionne le lien et copie-le",true)}
+  }
+  function open(){render();sheet.hidden=false;document.body.style.overflow="hidden";const f=sheet.querySelector("button,input");f&&f.focus({preventScroll:true})}
+  function close(){sheet.hidden=true;document.body.style.overflow=""}
+  function full(){
+    const el=document.createElement("div");el.className="qrfull";
+    el.innerHTML=`<div class="qrfull-in">${qrSVG(appUrl())}<p>Carnet Muscu</p><small>${EN()?"Tap anywhere to close":"Touche n'importe où pour fermer"}</small></div>`;
+    el.addEventListener("click",()=>{el.remove();keepAwake(false)});document.body.appendChild(el);keepAwake(true);
+  }
+  $("shareBtn").addEventListener("click",open);
+  sheet.addEventListener("click",async e=>{
+    if(e.target===sheet){close();return}
+    const a=e.target.closest("[data-act]"); if(!a) return;
+    const act=a.dataset.act;
+    if(act==="close") close();
+    else if(act==="full") full();
+    else if(act==="copy") copy(appUrl());
+    else if(act==="share"){
+      const url=appUrl();
+      if(navigator.share){try{await navigator.share({title:"Carnet Muscu",text:msgText(),url});return}catch(err){if(err&&err.name==="AbortError")return}}
+      copy(msgText()+" "+url);
+    }
+    else if(act==="seturl"){
+      let v=($("pubUrl").value||"").trim(); if(!v) return;
+      if(!/^https?:\/\//i.test(v)) v="https://"+v;
+      try{new URL(v)}catch(err){$("pubUrl").setCustomValidity("x");$("pubUrl").reportValidity();return}
+      try{localStorage.setItem(PUBLIC_KEY,v)}catch(err){}
+      render();
+    }
+    else if(act==="editurl"){try{localStorage.removeItem(PUBLIC_KEY)}catch(err){}render()}
+  });
+  document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!sheet.hidden)close()});
+  $("langBtn")&&$("langBtn").addEventListener("click",()=>setTimeout(()=>{if(!sheet.hidden)render()},0));
+})();
+</script>
+<script>
 /* ---------- FR / EN ---------- */
 (function(){
   const KEY="carnet-muscu-lang";
@@ -1479,7 +1739,7 @@ ${context()}`;
   "Une fenêtre de téléchargement est déjà ouverte.":"A download window is already open.",
   "Ce fichier n'est pas une sauvegarde .json du carnet.":"This file isn't a .json backup from the log.",
   "Tes séances apparaîtront ici, de la plus récente à la plus ancienne.":"Your sessions will show up here, newest first.",
-  "Supprimer cette séance ?":"Delete this session?","Charge totale":"Total load","Date de la séance":"Session date","Modification impossible pour le moment.":"Can't update right now.","✓ Exercice fait":"✓ Done","Remplis au moins une série avant de valider.":"Fill in at least one set first.","Coach":"Coach","Coach IA":"AI coach","Fournisseur":"Provider","Clé API":"API key","Modèle":"Model","Colle ta clé ici":"Paste your key here","Prêt":"Ready","Clé manquante":"Key missing","Indisponible":"Unavailable",
+  "Supprimer cette séance ?":"Delete this session?","📤 Partager":"📤 Share","Partager l'app":"Share the app","Charge totale":"Total load","Date de la séance":"Session date","Modification impossible pour le moment.":"Can't update right now.","✓ Exercice fait":"✓ Done","Remplis au moins une série avant de valider.":"Fill in at least one set first.","Coach":"Coach","Coach IA":"AI coach","Fournisseur":"Provider","Clé API":"API key","Modèle":"Model","Colle ta clé ici":"Paste your key here","Prêt":"Ready","Clé manquante":"Key missing","Indisponible":"Unavailable",
   "Claude — inclus, sans clé":"Claude — included, no key","Google Gemini — gratuit avec une clé":"Google Gemini — free with a key","OpenRouter — modèles gratuits":"OpenRouter — free models","Anthropic (Claude) — clé payante":"Anthropic (Claude) — paid key",
   "Clé gratuite sur aistudio.google.com/apikey (compte Google).":"Free key at aistudio.google.com/apikey (Google account).","Clé gratuite sur openrouter.ai/keys. Modèles « :free » : environ 50 messages par jour.":"Free key at openrouter.ai/keys. “:free” models: about 50 messages a day.",
   "Clé sur console.anthropic.com (facturée à l'usage, quelques centimes par conversation).":"Key at console.anthropic.com (pay as you go, a few cents per conversation).","Obtenir une clé":"Get a key","Le coach utilise ton compte Claude : rien à configurer.":"The coach uses your Claude account: nothing to set up.",
